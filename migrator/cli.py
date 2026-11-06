@@ -4,6 +4,7 @@
     python -m migrator run <root>:<task> [--limit N] [--log-dir DIR]
     python -m migrator suggest <root>:<task> [--sample N]
     python -m migrator gui [--host HOST] [--port PORT]
+    python -m migrator mcp [--http] [--host HOST] [--port PORT]
 
 "run" - виконати завдання переносу за його schema.yaml.
 "suggest" - зробити невелику пробну вибірку з джерела (--sample записів,
@@ -13,6 +14,8 @@ __ref_type__, що реально трапились - початкова точ
 "gui" - локальний веб-інтерфейс (dashboard/редактор схем/монітор/settings) -
 запускає перенос як ОКРЕМИЙ процес цього ж CLI, сам ніколи не звертається
 до 1С/COM.
+"mcp" - MCP-сервер (stdio або HTTP): запуск бази з BridgeTool.epf як агентом
+і діагностика лише на читання (migrator/mcp_server.py).
 """
 
 from __future__ import annotations
@@ -76,6 +79,15 @@ def cmd_gui(args: argparse.Namespace) -> None:
     uvicorn.run("gui.app:app", host=args.host, port=args.port, reload=False)
 
 
+def cmd_mcp(args: argparse.Namespace) -> None:
+    from migrator import mcp_server
+
+    if args.http:
+        mcp_server.serve_http(args.host, args.port)
+    else:
+        mcp_server.serve_stdio()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="migrator", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -95,6 +107,12 @@ def main(argv: list[str] | None = None) -> None:
     gui_parser.add_argument("--host", default="127.0.0.1")
     gui_parser.add_argument("--port", type=int, default=8765)
     gui_parser.set_defaults(func=cmd_gui)
+
+    mcp_parser = sub.add_parser("mcp", help="MCP-сервер: база з агентом BridgeTool, діагностика лише на читання")
+    mcp_parser.add_argument("--http", action="store_true", help="HTTP (POST /mcp) замість stdio")
+    mcp_parser.add_argument("--host", default="127.0.0.1")
+    mcp_parser.add_argument("--port", type=int, default=8790)
+    mcp_parser.set_defaults(func=cmd_mcp)
 
     args = parser.parse_args(argv)
     args.func(args)

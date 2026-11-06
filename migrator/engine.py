@@ -73,7 +73,18 @@ class TransferEngine:
         dest = schema.destination
         platform_exe = dest.platform_exe or bridge_client.DEV.platform_exe
         connect_args = dest.connect_args or bridge_client.DEV.connect_args
-        return bridge_client.Bridge1C(platform_exe=platform_exe, connect_args=connect_args)
+        # DestinationSpec не має власних полів user/password (усі поточні
+        # схеми пишуть у ТОЙ САМИЙ DEV) - без них ENTERPRISE не проходить
+        # діалог вибору користувача на поточній платформі (на відміну
+        # від 8.3.23.2299, де це раніше працювало без /N - див. коментар
+        # у bridge_client.DEV). Успадковуємо від bc.DEV, як і platform_exe/
+        # connect_args вище.
+        return bridge_client.Bridge1C(
+            platform_exe=platform_exe,
+            connect_args=connect_args,
+            user=bridge_client.DEV.user,
+            password=bridge_client.DEV.password,
+        )
 
     def log(self, message: str) -> None:
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -110,6 +121,7 @@ class TransferEngine:
         rows = bridge_client.query_via_com(
             schema.source.connection_string,
             ctx.query,
+            timeout=schema.source.query_timeout or 120,
             tabular_parts=schema.tabular_part_names or None,
             object_ref=schema.object_ref if schema.tabular_part_names else None,
         )
@@ -167,7 +179,10 @@ class TransferEngine:
 
         if rule.detail == "reference_only":
             query = f"ВЫБРАТЬ * ИЗ {rule.ref_type}"
-            rows = bridge_client.query_via_com(self.schema.source.connection_string, query)
+            rows = bridge_client.query_via_com(
+                self.schema.source.connection_string, query,
+                timeout=self.schema.source.query_timeout or 120,
+            )
             self.log(f"Каскад {rule.ref_type}: отримано {len(rows)} записів.")
             # Свій progress_log НА КОЖЕН каскадований довідник - інакше
             # ЗаписатиЕлементи (без ФайлПрогресу) НЕ пише прогрес НІКУДИ, і

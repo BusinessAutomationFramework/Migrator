@@ -1,0 +1,41 @@
+schema_version: 1
+task: users
+kind: Справочник
+name: Пользователи
+description: >
+  Перенос довідника користувачів (Пользователи) з TEST_SKI_HIRE у DEV/SKI,
+  разом зі створенням прив'язаних облікових записів інформаційної бази
+  (активні, без пароля) через БСП-механізм ОписаниеПользователяИБ - див.
+  хук create_ib_users (migrator/hooks.py) і
+  BridgeTool.write_with_business_logic (BridgeTool >= 1.4.0).
+
+source:
+  connection: com
+  connection_string: 'Srvr="REN-SER-DB1";Ref="TEST_SKI_HIRE";'
+
+destination:
+  connection: bridge
+
+select_mode: all
+
+filter: "ПометкаУдаления = ЛОЖЬ"
+
+related_catalogs:
+  - ref_type: Справочник.СтруктураПредприятия
+    detail: reference_only
+    depth: 1
+    description: "Підрозділи, на які посилається Пользователи.Подразделение (126 записів у джерелі - 2026-08-12)."
+  - ref_type: Справочник.ФизическиеЛица
+    detail: reference_only
+    depth: 1
+    description: "Фізичні особи, на яких посилаються Пользователи.ФизическоеЛицо/ФизЛицо (361 запис у джерелі - 2026-08-12)."
+
+hooks:
+  - stage: after_write
+    name: create_ib_users
+    args:
+      login_field: Наименование
+      enabled: true
+      skip_deleted: true
+  - stage: after_write
+    name: print_summary

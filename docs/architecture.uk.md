@@ -111,3 +111,10 @@ BridgeTool при старті. Натомість:
 Повний довідник полів `schema.yaml` - у
 [schema-format-reference.uk.md](schema-format-reference.uk.md), а веб-панель,
 що керує всім цим без термінала - у [gui.uk.md](gui.uk.md).
+
+## MCP-діагностика
+
+Той самий BridgeTool і той самий обмін використовує MCP-сервер
+(`python -m migrator mcp`): запуск бази з агентом і діагностика лише на
+читання - див. [mcp.uk.md](mcp.uk.md). Bootstrap-файл обробка шукає поруч
+із самою `.epf`, фіксований шлях лишився запасним.

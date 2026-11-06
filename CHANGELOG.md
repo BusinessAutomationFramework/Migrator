@@ -3,6 +3,138 @@
 *(Ukrainian readers: this changelog is maintained in English only — see [README.uk.md](README.uk.md) for a Ukrainian project overview.)*
 *(Українською: цей журнал змін ведеться лише англійською — див. [README.uk.md](README.uk.md) для огляду проєкту українською.)*
 
+## [1.5.0] - 2026-11-05
+### Added
+- `python -m migrator mcp` (`migrator/mcp_server.py`, stdio or HTTP
+  `POST /mcp`): MCP server that launches a 1C infobase with `BridgeTool.epf`
+  as its agent and runs read-only diagnostics over the existing
+  `request.json` exchange - tools `start_infobase`, `stop_infobase`,
+  `status`, `query`, `eval`, `current_user`, `register_records` and
+  `com_query` (another infobase via `com_query.ps1`, `Usr`/`Pwd` rejected).
+  Write words are rejected by a text guard. No new dependency (standard
+  library JSON-RPC). Docs: `docs/mcp.md`, `docs/mcp.uk.md`.
+  Refs BusinessAutomationFramework/Migrator#1.
+### Fixed
+- BridgeTool form read `_launch_config.txt` only from a hardcoded
+  `D:\Bukovel\BAF_TOOLS\Migrator\BridgeTool\` path - on any other
+  deployment root the form opened with an empty exchange path and never
+  wrote `ready.txt`. It now looks next to the `.epf` itself
+  (`ИспользуемоеИмяФайла`, new `ШляхBootstrapПоручЗОбробкою()`), with the
+  old path as a fallback. `BridgeTool.epf` rebuilt (8.3.27.2214); note:
+  `/LoadExternalDataProcessorOrReportFromFiles` failed in place
+  ("Object file not found ... BridgeTool.Form.Форма.xml") and succeeded on
+  a clean copy of `BridgeTool.xml` + `BridgeTool\`.
+- Verified on file infobase `D:\DEV2\DB\Core`: `start_infobase`,
+  `status`, `current_user`, `query`, `register_records`, `eval`,
+  `stop_infobase` over stdio.
+
+### Changed
+- `Bridge1C.start(check_running_clients=False)` - skips the "no other
+  1cv8.exe" check (diagnostics may run next to a user's open client).
+
+## [1.4.2] - 2026-08-19
+### Fixed
+- `Bridge1C.call_expression()` (`BridgeTool/bridge_client.py`) wrote
+  `request.json` directly (`write_text`) instead of atomically - a rare
+  race where BridgeTool's once-a-second poll (`Forms/Форма/Ext/Form/Module.bsl`,
+  `ПеревіритиЗапит`) reads the file mid-write and Windows raises a file-
+  sharing-violation dialog ("Помилка сумісного доступу до файлу"), which
+  then hangs the whole automated run (no way to click through a dialog
+  headlessly). Fixed by writing to a `.tmp` file and `os.replace()`-ing
+  it into place - atomic on the same volume. Found running a full-
+  configuration broken-reference sweep (`migrator/refcheck.py`) that
+  fires many consecutive requests.
+- Same function's response-side read (`result_file.read_text()`) hit the
+  mirror-image race: BSL's own `Записать()` on the result file isn't
+  atomic either, so a read could land mid-write and raise
+  `PermissionError`. Added a short retry-with-backoff (5 attempts,
+  0.3s apart) around the read - rebuilding BridgeTool.epf to make the
+  BSL side atomic wasn't worth it for a transient, self-resolving race.
+- **Root cause of a more serious failure mode**, found by the same
+  script: `call_expression()` has no request/response correlation id.
+  If a call genuinely exceeds its timeout (confirmed for
+  `ОбщегоНазначения.ЕстьСсылкиНаОбъект` on "Партнеры" - a catalog cross-
+  referenced from many other tables, unlike the narrower catalogs where
+  the same call resolved in well under a minute) - BridgeTool keeps
+  computing after the client gives up.
+  If a caller times out and immediately issues a *different* request,
+  the stale answer to the abandoned one can still land in
+  `request.json.result.json` later and get misread as the answer to the
+  new request (observed: a `Булево` answer misread as query rows -
+  `TypeError: 'bool' object is not iterable`). `bridge_client.py` itself
+  isn't changed for this (no correlation-id protocol exists yet) - the
+  mitigation lives in the caller: `migrator/refcheck.py`'s
+  `_restart_bridge()` forces `stop()`+`start()` after every
+  `TimeoutError` before any further call, so a slow-to-finish call can
+  never contaminate a later one. Worth revisiting in `bridge_client.py`
+  itself if another caller hits the same failure mode.
+
+## [1.4.1] - 2026-08-12
+### Fixed (added later the same day - `bridge_client.DEV` connection args)
+- The thick-client platform build `8.3.23.2299` that `bridge_client.DEV`
+  hardcoded was uninstalled from this machine at some point after the
+  entries below - only the platform's *server* build remained under that
+  version folder (no `bin\1cv8.exe`). Repointed `DEV.platform_exe` to the
+  now-installed `8.3.15.1887-x86` (thick client) - matches the version
+  already pinned for the COM connector, see project memory "COMConnector
+  pinned to 8.3.15".
+- `Bridge1C` gained `user`/`password` constructor args, wired into
+  `_build_launch_command()` as `/N"<user>"`/`/P"<password>"`. Connecting
+  to DEV without specifying a user stopped working after the platform
+  swap above - `ENTERPRISE` mode hung indefinitely at an (invisible to a
+  headless launch) user-selection dialog. `DEV.user` reads
+  `SKI_DESIGNER_USER` from the environment; `DEV.password` is hardcoded
+  `""` - the account uses standard (not OS) authentication with a
+  deliberately blank password.
+- Added `/DisableStartupDialogs` to `_build_launch_command()` - the new
+  platform build showed a startup dialog (license/update-check class,
+  not the login prompt above) that also blocked headless launches;
+  `epf-build.ps1`'s Designer-mode launches already relied on this same
+  flag in this environment.
+### Fixed
+- `Bridge1C.start()` (`BridgeTool/bridge_client.py`) now clears stale
+  `stop.txt`/`request.json`/`request.json.result.json` from a previous,
+  abnormally-terminated session before launching a new one - previously
+  only `ready.txt` was cleared. A prior run killed before its form ever
+  opened (e.g. cold-start timeout) leaves `stop.txt` on disk; the *next*
+  session's wait-loop (`Forms/Форма/Ext/Form/Module.bsl`,
+  `ПеревіритиЗапит`) checks `stop.txt` first on every tick and shuts
+  itself down immediately on finding it - even though it's a leftover
+  from someone else's session. Symptom without this fix: `ready.txt`
+  appears (form opened fine) but the very first `call_expression()`
+  hangs to timeout. Found running the new `default:users` task.
+- `Bridge1C.start()` now wraps the process-launch/ready-wait section in
+  `try/except`, calling `self.stop()` on ANY exception (not just the
+  deliberate `TimeoutError` path) - an unrelated bug in this session
+  (`NameError` from an in-progress edit) left an orphaned `1cv8.exe`
+  process holding the file-mode base's locks, caught only by the next
+  run's `ensure_no_running_clients()`.
+### Added
+- `Bridge1C.delete_item(kind, name, uuid)` / BSL `ВидалитиЕлемент` -
+  deletes one existing element by UUID via a normal `Удалить()` (not
+  `Вычислить()`-compatible as a bare procedure call, hence the wrapper),
+  so destination business logic on delete (`ПередУдалением` - e.g.
+  `Справочник.Пользователи` removing its linked IB user) still runs.
+  Needed to retract records migrated before a scope correction
+  (`ПометкаУдаления = Истина` source rows should never have been copied).
+
+## [1.4.0] - 2026-08-12
+### Added
+- `Bridge1C.write_with_business_logic(kind, name, uuid, additional_properties)`
+  / BSL `ЗаписатиЗВикликомБізнесЛогіки` - a third universal primitive
+  alongside `ВыполнитьЗапрос`/`ЗаписатиЕлементи`: rewrites ONE already-
+  existing element via a normal `Записать()` (NOT
+  `ОбменДанными.Загрузка = Истина`, unlike `write_items`/`ЗаписатиЕлементи`,
+  which deliberately sets that flag to skip interactive business logic
+  during bulk import). Needed because `Справочник.Пользователи`'s
+  `ПередЗаписью`/`ПриЗаписи` (`ПользователиСлужебный.
+  НачатьОбработкуПользователяИБ`/`ЗавершитьОбработкуПользователяИБ` -
+  creates/links the associated infobase user) exit immediately when
+  `ОбменДанными.Загрузка` is set, so the standard bulk-write path can
+  never trigger it. Driven by a new `create_ib_users` hook
+  (`migrator/hooks.py`, `after_write` stage) - see the new
+  `default:users` task (`TransferDATA/users/schema.yaml`).
+
 ## [1.3.0] - 2026-08-12
 ### Fixed
 - `ЗаписатиЕлементи` (`BridgeTool/BridgeTool/Ext/ObjectModule.bsl`) no longer

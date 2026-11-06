@@ -1,4 +1,4 @@
-[English](README.md) · **[Українська](README.uk.md)**
+[English](BAF_TOOLS/Migrator/README.md) · **[Українська](README.uk.md)**
 
 # Migrator
 
@@ -19,6 +19,7 @@ Migrator переносить довідники та документи між 
     python -m migrator run <корінь>:<завдання> [--limit N]  # виконати перенос
     python -m migrator suggest <корінь>:<завдання>          # запропонувати related_catalogs
     python -m migrator gui                                   # локальна веб-панель
+    python -m migrator mcp [--http]                          # MCP-сервер діагностики
 
 Завдання - це файли `schema.yaml` під зареєстрованим коренем завдань
 (див. `migrator.config.example.yaml`).
@@ -30,6 +31,8 @@ Migrator переносить довідники та документи між 
 - [docs/schema-format-reference.uk.md](docs/schema-format-reference.uk.md) -
   кожне поле `schema.yaml`, пояснене.
 - [docs/gui.uk.md](docs/gui.uk.md) - локальна веб-панель.
+- [docs/mcp.uk.md](docs/mcp.uk.md) - MCP-сервер: запуск бази з агентом
+  BridgeTool і діагностика лише на читання.
 
 ## Стан
 

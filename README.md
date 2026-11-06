@@ -1,4 +1,4 @@
-**[English](README.md)** · [Українська](README.uk.md)
+**[English](BAF_TOOLS/Migrator/README.md)** · [Українська](README.uk.md)
 
 # Migrator
 
@@ -19,6 +19,7 @@ internal UUIDs, using:
     python -m migrator run <root>:<task> [--limit N]   # run a transfer task
     python -m migrator suggest <root>:<task>           # suggest related_catalogs
     python -m migrator gui                              # local web dashboard
+    python -m migrator mcp [--http]                     # MCP diagnostics server
 
 Tasks are `schema.yaml` files under a registered task root (see
 `migrator.config.example.yaml`).
@@ -30,6 +31,8 @@ Tasks are `schema.yaml` files under a registered task root (see
 - [docs/schema-format-reference.md](docs/schema-format-reference.md) -
   every `schema.yaml` field, explained.
 - [docs/gui.md](docs/gui.md) - the local web dashboard.
+- [docs/mcp.md](docs/mcp.md) - MCP server: launch an infobase with the
+  BridgeTool agent and run read-only diagnostics.
 
 ## Status
 

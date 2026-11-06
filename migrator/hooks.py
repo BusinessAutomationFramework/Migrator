@@ -68,3 +68,85 @@ def log_query(ctx) -> None:
     корисно для діагностики select_mode=explicit (яка саме мапа полів
     реально пішла у запит)."""
     ctx.log(f"Запит: {ctx.query}")
+
+
+@register("rename_field")
+def rename_field(ctx, from_field: str, to_field: str) -> None:
+    """before_write: перейменовує ключ у КОЖНОМУ рядку ctx.rows з
+    from_field на to_field. Потрібно, коли select_query() змушений
+    прочитати поле під ІНШИМ SQL-алиасом, ніж реальна назва поля приймача -
+    напр. складене поле "Владелец" (СправочникСсылка.ВидыНоменклатуры АБО
+    .Номенклатура), яке com_query.ps1/V83.COMConnector повертає null, якщо
+    результуюча колонка запиту названа ТОЧНО як стандартний реквізит
+    джерела - навіть після ВЫРАЗИТЬ(... КАК Тип) (перевірено емпірично
+    2026-08-12, Transfer/seasons/schema.yaml). Схема читає під безпечним
+    алісом (напр. "ВладелецВид") і перейменовує назад цим хуком ПЕРЕД
+    записом, щоб write_items знайшов правильне поле на приймачі."""
+    for row in ctx.rows:
+        if from_field in row:
+            row[to_field] = row.pop(from_field)
+
+
+@register("create_ib_users")
+def create_ib_users(ctx, login_field: str = "Наименование", enabled: bool = True, skip_deleted: bool = True) -> None:
+    """after_write: для кожного перенесеного рядка запускає БСП-логіку
+    створення/прив'язки користувача інформаційної бази через
+    bridge.write_with_business_logic (BridgeTool >= 1.4.0) - на відміну від
+    основного шляху write_items(), який навмисно встановлює
+    ОбменДанными.Загрузка=Истина і тому ПРОПУСКАЄ
+    ПользователиСлужебный.НачатьОбработкуПользователяИБ/
+    ЗавершитьОбработкуПользователяИБ (Справочник.Пользователи.ПередЗаписью/
+    ПриЗаписи виходять одразу за цим прапорцем). Довідник Пользователи в SKI
+    не має власного поля "Код" (CodeLength=0, перевірено емпірично
+    2026-08-12) - як логін (ОписаниеПользователяИБ.Имя) типово береться
+    login_field ("Наименование"). Паролі НЕ встановлюються (без реквізиту
+    Пароль обліковий запис створюється без пароля - навмисно, за вимогою
+    користувача); enabled керує ВходВПрограммуРазрешен. skip_deleted
+    пропускає рядки з ПометкаУдаления=Истина - немає сенсу створювати
+    обліковий запис для елемента, позначеного на видалення в джерелі."""
+    bridge = ctx._engine.bridge
+    for row in ctx.rows:
+        ref = row.get("Ссылка")
+        row_uuid = ref.get("__ref_uuid__") if isinstance(ref, dict) else None
+        if not row_uuid:
+            continue
+        if skip_deleted and row.get("ПометкаУдаления"):
+            ctx.log(f"[create_ib_users] {row_uuid} - позначено на видалення, пропущено")
+            continue
+        login = row.get(login_field)
+        if not login:
+            ctx.log(f"[create_ib_users] ПОПЕРЕДЖЕННЯ: {row_uuid} - порожній {login_field}, користувача ІБ пропущено")
+            continue
+        additional_properties = {
+            "ОписаниеПользователяИБ": {
+                "Действие": "Записать",
+                "Имя": login,
+                "ВходВПрограммуРазрешен": enabled,
+            }
+        }
+        try:
+            result = bridge.write_with_business_logic(ctx.schema.kind, ctx.schema.name, row_uuid, additional_properties)
+            описание = result.get("ОписаниеПользователяИБ", {}) if isinstance(result, dict) else {}
+            ctx.log(f"[create_ib_users] {row_uuid} ({login}): {описание.get('РезультатДействия', '?')}")
+        except Exception as exc:
+            ctx.log(f"[create_ib_users] ПОМИЛКА {row_uuid} ({login}): {exc}")
+
+
+@register("remap_reference")
+def remap_reference(ctx, field: str, uuid_map: dict[str, str]) -> None:
+    """before_write: для посилального поля field підміняє __ref_uuid__ за
+    словником uuid_map {старий_uuid: новий_uuid} (тип __ref_type__ не
+    міняється - лише сам UUID). Потрібно для передвизначених елементів,
+    чий UUID НЕ збігається між джерелом і приймачем (на відміну від
+    звичайних елементів, де внутрішній UUID зберігається переносом 1:1) -
+    напр. Справочник.ВидыНоменклатуры."Прокат літній" має різний UUID у
+    TEST_SKI_HIRE й DEV/SKI (перевірено емпірично 2026-08-12), тоді як
+    "Прокат зимовий" - однаковий. Без ремапу рядки з таким полем пишуться
+    з UUID джерела, що в приймачі є "висячим" посиланням (1С це толерує
+    мовчки - запис не падає, але посилання ні на що не вказує)."""
+    for row in ctx.rows:
+        ref = row.get(field)
+        if isinstance(ref, dict) and "__ref_uuid__" in ref:
+            new_uuid = uuid_map.get(ref["__ref_uuid__"])
+            if new_uuid:
+                row[field] = {**ref, "__ref_uuid__": new_uuid}

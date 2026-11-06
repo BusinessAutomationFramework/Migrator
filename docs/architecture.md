@@ -110,3 +110,10 @@ when a new transfer task is added.
 See [schema-format-reference.md](schema-format-reference.md) for the full
 `schema.yaml` field reference, and [gui.md](gui.md) for the web dashboard
 that drives all of this without a terminal.
+
+## MCP diagnostics
+
+The MCP server (`python -m migrator mcp`) uses the same BridgeTool and the
+same exchange: it launches an infobase with the agent and runs read-only
+diagnostics - see [mcp.md](mcp.md). The processor looks for the bootstrap
+file next to the `.epf` itself; the fixed path remains as a fallback.

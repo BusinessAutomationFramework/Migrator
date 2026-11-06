@@ -32,6 +32,11 @@ import yaml
 class SourceSpec:
     connection: str  # "com" - джерело читається лише через COM (com_query.ps1)
     connection_string: str | None = None
+    # Опційне перевизначення таймауту query_via_com (сек, дефолт 120 - див.
+    # bridge_client.py). Великі довідники (тисячі записів, SELECT * з
+    # багатьма посилальними полями) можуть не вкластись у 120с - без цього
+    # поля довелось би хардкодити timeout прямо у engine.py.
+    query_timeout: int | None = None
 
 
 @dataclass
@@ -106,6 +111,14 @@ class TransferSchema:
     # прапорці бізнес-логіки приймача (напр. "не перераховувати похідні
     # значення при імпорті"), схема-декларовані замість хардкоджених у BSL.
     destination_write_options: dict = field(default_factory=dict)
+    # ЭтоГруппа/Родитель - стандартні реквізити, які існують ЛИШЕ у
+    # довідників з увімкненою ієрархією (<hierarchical> у .mdo). Для
+    # неієрархічного довідника (напр. ХарактеристикиНоменклатуры) запит,
+    # що явно їх перелічує, впаде "поле не знайдено" - тому це прапорець
+    # схеми (не автовизначення: Python-рушій не має прямого доступу до
+    # метаданих джерела/приймача поза com_query.ps1/BridgeTool), за
+    # замовчуванням True - для сумісності з усіма вже написаними схемами.
+    hierarchical: bool = True
     path: Path | None = None
 
     # Атрибути, без яких ЗаписатиЕлементи не може коректно розібрати
@@ -115,6 +128,7 @@ class TransferSchema:
         "Справочник": ["Ссылка", "ЭтоГруппа", "Родитель", "Предопределенный", "ИмяПредопределенныхДанных"],
         "Документ": ["Ссылка", "Дата", "Номер"],
     }
+    _HIERARCHY_FIELDS = ("ЭтоГруппа", "Родитель")
 
     def hooks_for(self, stage: str) -> list[HookSpec]:
         return [h for h in self.hooks if h.stage == stage]
@@ -143,6 +157,8 @@ class TransferSchema:
             raise ValueError(f"{self.task}: invalid select_mode={self.select_mode!r}")
 
         columns = list(self._REQUIRED_FIELDS.get(self.kind, ["Ссылка"]))
+        if not self.hierarchical:
+            columns = [c for c in columns if c not in self._HIERARCHY_FIELDS]
         for mapping in self.field_mappings:
             if mapping.source_field in columns:
                 continue
@@ -179,5 +195,6 @@ def load_schema(path: str | Path) -> TransferSchema:
         tabular_parts=tabular_parts,
         hooks=hooks,
         destination_write_options=raw.get("destination_write_options", {}),
+        hierarchical=raw.get("hierarchical", True),
         path=path,
     )

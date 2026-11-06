@@ -38,7 +38,22 @@ process) - see [architecture.md](architecture.md).
 ```yaml
 destination:
   connection: bridge     # only "bridge" is currently supported
-  platform_exe: 'D:\Programs\BAF\8.3.23.2299\bin\1cv8.exe'
+```
+
+`platform_exe`/`connect_args` are optional overrides - when omitted (the
+recommended default), they're inherited from `bridge_client.DEV`, which
+is the single source of truth for whatever platform build/path currently
+opens DEV. Hardcoding them per-schema instead means every task silently
+breaks the next time the DEV platform build changes (this has already
+happened several times, most recently moving to 8.3.27.2214) instead of
+just updating `bridge_client.DEV` once. Only set them explicitly if a
+task genuinely needs to target a *different* destination than the
+standard DEV base:
+
+```yaml
+destination:
+  connection: bridge
+  platform_exe: 'C:\Programs\1cv8\8.3.27.2214\bin\1cv8.exe'
   connect_args: ["/F", 'D:\Bukovel\EDT_BASE\SKI']   # or ["/S", "server\\base"]
 ```
 
